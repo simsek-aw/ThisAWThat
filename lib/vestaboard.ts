@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import { store } from "./store";
 import { getCounts, getCurrent, type Counts, type Current } from "./game";
+import type { Puls } from "./awcore";
 
 // Vestaboard Flagship: 6 Zeilen × 22 Spalten, Zeichen-Codes laut Vestaboard-Doku.
 const ROWS = 6;
@@ -70,6 +71,27 @@ export function layout(q: Pick<Current, "a" | "b" | "prompt">, c: Counts): numbe
 }
 
 const boardKey = () => (process.env.VESTABOARD_TOKEN || process.env.VESTABOARD_RW_KEY || "").trim();
+// ---- AW-Puls ----
+const de = (n: number, digits = 0) => n.toLocaleString("de-DE", { maximumFractionDigits: digits });
+function big(n: number, unit = "") {
+  const u = unit ? ` ${unit}` : "";
+  if (n >= 1e6) return `${de(n / 1e6, 1)} MIO${u}`;
+  if (n >= 1e5) return `${de(n / 1e3)} TSD${u}`;
+  return `${de(Math.round(n))}${u}`;
+}
+
+export function pulsLayout(p: Puls): number[][] {
+  const time = new Date(p.at).toLocaleTimeString("de-DE", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit" });
+  return [
+    center("AW-PULS HEUTE"),
+    leftRight("IMPRESSIONEN", p.impressions >= 1e4 && p.impressions < 1e5 ? `${de(p.impressions / 1e3)} TSD` : big(p.impressions)),
+    leftRight("KLICKS", big(p.clicks)),
+    leftRight("AW-ADSPEND", big(p.spend, "EUR")),
+    leftRight("UMSATZ", big(p.revenue, "EUR")),
+    center(`STAND ${time}`),
+  ];
+}
+
 export const boardConfigured = () => Boolean(boardKey());
 
 export interface BoardStatus {
@@ -140,6 +162,21 @@ export async function readBoard() {
 const LOCK = "taw:vb:lock";
 const DIRTY = "taw:vb:dirty";
 const PENDING = "taw:vb:pending";
+// Solange gesetzt, zeigt das Board den AW-Puls und Stimmen warten
+const MODE = "taw:vb:mode";
+export const PULS_MINUTES = Number(process.env.PULS_MINUTES ?? 5);
+
+export const pulsShowing = async () => Boolean(await store().get(MODE));
+
+/** AW-Puls aufs Board; nach PULS_MINUTES schaltet /api/cron/restore zurück aufs Voting (0 = bleibt). */
+export async function showPuls(p: Puls) {
+  if (!boardConfigured()) return { ok: false, reason: "VESTABOARD_TOKEN fehlt" };
+  const s = store();
+  await s.set(LOCK, Date.now(), { px: MIN_INTERVAL });
+  await s.set(MODE, Date.now(), PULS_MINUTES > 0 ? { px: (PULS_MINUTES + 10) * 60_000 } : undefined);
+  await send(pulsLayout(p), "AW-Puls → ");
+  return { ok: true };
+}
 
 async function sendCurrent() {
   const cur = await getCurrent();
@@ -154,6 +191,7 @@ export async function pushNow() {
   if (!boardConfigured()) return { ok: false, reason: "VESTABOARD_TOKEN fehlt" };
   await store().set(LOCK, Date.now(), { px: MIN_INTERVAL });
   await store().del(DIRTY);
+  await store().del(MODE);
   return sendCurrent();
 }
 
@@ -166,6 +204,7 @@ export async function flushBoard() {
   if (!boardConfigured()) return;
   const s = store();
   if (!(await s.get(DIRTY))) return;
+  if (await s.get(MODE)) return;
   if (!(await s.set(LOCK, Date.now(), { nx: true, px: MIN_INTERVAL }))) return;
   await s.del(DIRTY);
   try {

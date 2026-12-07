@@ -1,0 +1,23 @@
+# Stündlich den AW-Puls aufs Vestaboard, danach zurück zum Voting.
+# Benötigt im Repo: Secret CRON_SECRET (wie in Vercel) und Variable APP_URL (z. B. https://this-aw-that.vercel.app).
+# Optional Variable PULS_MINUTES (Standard 5, 0 = Zahlen bleiben stehen).
+name: AW-Puls aufs Vestaboard
+
+on:
+  schedule:
+    - cron: "0 * * * *"
+  workflow_dispatch:
+
+jobs:
+  puls:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: AW-Puls holen und zeigen
+        run: curl -fsS -m 90 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "${{ vars.APP_URL }}/api/cron/puls"
+      - name: Warten
+        if: vars.PULS_MINUTES != '0'
+        run: sleep $(( ${{ vars.PULS_MINUTES || 5 }} * 60 ))
+      - name: Zurück zum Voting
+        if: always() && vars.PULS_MINUTES != '0'
+        run: curl -fsS -m 60 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "${{ vars.APP_URL }}/api/cron/restore"

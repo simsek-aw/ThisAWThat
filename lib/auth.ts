@@ -27,3 +27,9 @@ export async function isAdmin() {
 }
 
 export const unauthorized = () => NextResponse.json({ error: "Nicht angemeldet" }, { status: 401 });
+
+/** Cron-Aufrufe (Vercel Cron, GitHub Actions) schicken „Authorization: Bearer CRON_SECRET“. */
+export function cronAuthorized(req: Request) {
+  const secret = process.env.CRON_SECRET;
+  return !secret || req.headers.get("authorization") === `Bearer ${secret}`;
+}

@@ -15,6 +15,13 @@ interface AdminState {
   board: boolean;
   boardStatus: { ok: boolean; at: number; info: string } | null;
   ai: boolean;
+  puls: {
+    configured: boolean;
+    showing: boolean;
+    minutes: number;
+    last: { impressions: number; clicks: number; spend: number; revenue: number; at: number; clients: number; skipped: string[] } | null;
+    preview: number[][] | null;
+  };
   diag: { storage: string; redisEnv: string[]; tokenVar: string | null; commit: string; env: string; lastVote: number | null; pending: boolean; log: { ok: boolean; at: number; info: string }[] };
 }
 
@@ -177,6 +184,31 @@ export default function AdminPage() {
             Letzte Übertragung {fmt(s.boardStatus.at)}: {s.boardStatus.ok ? `OK (${s.boardStatus.info})` : s.boardStatus.info}
           </span>
         )}
+      </section>
+
+      <section className="card">
+        <h2>AW-Puls</h2>
+        {!s.puls.configured && <span className="small warn">AW_CORE_MCP_URL / AW_CORE_TOKEN fehlen</span>}
+        {s.puls.last && (
+          <>
+            <span className="small">
+              Abruf {fmtS(s.puls.last.at)} · {s.puls.last.clients} Kunden
+              {s.puls.last.skipped.length > 0 && ` · ohne ${s.puls.last.skipped.join(", ")}`}
+              {s.puls.showing && " · wird gerade angezeigt"}
+            </span>
+            {s.puls.preview && <Board rows={s.puls.preview} />}
+          </>
+        )}
+        <div className="btns">
+          <button className="btn primary" disabled={busy || !s.puls.configured || !s.board}
+            onClick={() => run(() => api("/api/admin/puls", "POST", { action: "show" }), "AW-Puls gesendet")}>
+            AW-Puls jetzt zeigen
+          </button>
+          <button className="btn" disabled={busy || !s.board} onClick={() => run(() => api("/api/admin/puls", "POST", { action: "restore" }), "Voting wieder auf dem Board")}>
+            Zurück zum Voting
+          </button>
+          <span className="small">Stündlich per GitHub Actions, danach {s.puls.minutes > 0 ? `${s.puls.minutes} Min. bis zurück zum Voting` : "bleibt stehen"}</span>
+        </div>
       </section>
 
       <section className="card">
